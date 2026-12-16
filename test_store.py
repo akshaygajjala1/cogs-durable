@@ -68,3 +68,19 @@ class StoreTest(unittest.TestCase):
             self.assertEqual(self.q.get(job)["due"], self.now + delay)
             self.assertIsNone(self.q.claim())
             self.now += delay
+
+    def test_exhaustion(self):
+        for crash in (True, False):
+            job = self.q.put({})
+            for _ in range(5):
+                claim = self.q.claim()
+                if not crash:
+                    self.q.fail(claim["token"], "offline")
+                self.now += 60
+            self.assertIsNone(self.q.claim())
+            self.assertEqual(self.q.get(job)["state"], "dead")
+            self.assertTrue(self.q.replay(job))
+            self.assertFalse(self.q.replay(job))
+            claim = self.q.claim()
+            self.assertEqual(claim["attempt"], 1)
+            self.q.ack(claim["token"])
