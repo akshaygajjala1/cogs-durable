@@ -69,3 +69,10 @@ class Queue:
                 WHERE id=?
             """, (token, now + lease, row["id"]))
             return dict(self.get(row["id"]), token=token)
+
+    def ack(self, token):
+        with self._write() as now:
+            return self.db.execute("""
+                UPDATE jobs SET state='done', token=NULL, error=NULL, due=?
+                WHERE token=? AND due>?
+            """, (now, token, now)).rowcount == 1
