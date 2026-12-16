@@ -108,3 +108,13 @@ class StoreTest(unittest.TestCase):
             seen = sum(pool.map(dispatch, range(4)), [])
         self.assertEqual(len(seen), len(expected))
         self.assertEqual(set(seen), expected)
+
+    def test_retention(self):
+        done = self.q.put(1)
+        self.q.ack(self.q.claim()["token"])
+        pending = self.q.put(2)
+        self.assertEqual(self.q.prune(self.now), 0)
+        self.assertEqual(self.q.prune(self.now + 1), 1)
+        with self.assertRaises(KeyError):
+            self.q.get(done)
+        self.assertEqual(self.q.claim()["id"], pending)

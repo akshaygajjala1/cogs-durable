@@ -120,3 +120,15 @@ class Queue:
                 UPDATE jobs SET state='ready', due=?, attempt=0, error=NULL
                 WHERE id=? AND state='dead'
             """, (now, job_id)).rowcount == 1
+
+    def prune(self, before):
+        """Remove completed receipts older than the supplied Unix timestamp."""
+        with self._write():
+            return self.db.execute(
+                "DELETE FROM jobs WHERE state='done' AND due<?", (before,)
+            ).rowcount
+
+    def dead(self):
+        return [row["id"] for row in self.db.execute(
+            "SELECT id FROM jobs WHERE state='dead' ORDER BY id"
+        )]
