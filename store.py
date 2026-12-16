@@ -29,6 +29,14 @@ class Queue:
             )
         """)
 
+        self.db.execute("""
+            CREATE INDEX IF NOT EXISTS active_due ON jobs(due, id)
+            WHERE state IN ('ready', 'running')
+        """)
+        self.db.execute("""
+            CREATE INDEX IF NOT EXISTS expiring ON jobs(due) WHERE state='running'
+        """)
+
     def close(self):
         self.db.close()
 
