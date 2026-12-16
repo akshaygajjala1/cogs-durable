@@ -33,7 +33,7 @@ type Leader struct {
 	cfg   Config
 	log   *slog.Logger
 	id    string
-	held  atomic.Bool
+	until atomic.Pointer[time.Time]
 }
 
 func NewLeader(store *Store, cfg Config, log *slog.Logger) *Leader {
@@ -44,8 +44,12 @@ func NewLeader(store *Store, cfg Config, log *slog.Logger) *Leader {
 	return &Leader{store: store, cfg: cfg, log: log, id: id}
 }
 
-func (l *Leader) IsLeader() bool { return l.held.Load() }
-func (l *Leader) ID() string     { return l.id }
+func (l *Leader) IsLeader() bool {
+	deadline := l.until.Load()
+	return deadline != nil && time.Now().Before(*deadline)
+}
+
+func (l *Leader) ID() string { return l.id }
 
 // Run campaigns for leadership until ctx is cancelled, then releases the lock
 // so a peer can take over immediately rather than waiting out the TTL.
@@ -74,18 +78,24 @@ func (l *Leader) Run(ctx context.Context) {
 func (l *Leader) tryAcquire(ctx context.Context) {
 	ttl := l.cfg.LeaderLockTTL
 
-	if l.held.Load() {
+	// Start the local lease before the round trip. A late reply must
+	// never grant a fresh TTL after Redis has already expired the key.
+	deadline := time.Now().Add(ttl)
+	if l.IsLeader() {
 		// Renew only if the value is still ours. A process that stalled past
 		// its TTL must not extend a lock a peer has since taken.
 		ok, err := renewLockScript.Run(ctx, l.store.rdb,
 			[]string{leaderKey}, l.id, ttl.Milliseconds()).Int()
 		if err != nil {
+			l.until.Store(nil)
 			l.log.Error("leader renew failed", "err", err)
 			return
 		}
 		if ok == 0 {
-			l.held.Store(false)
+			l.until.Store(nil)
 			l.log.Warn("lost leadership", "id", l.id)
+		} else {
+			l.until.Store(&deadline)
 		}
 		return
 	}
@@ -98,14 +108,14 @@ func (l *Leader) tryAcquire(ctx context.Context) {
 		l.log.Error("leader acquire failed", "err", err)
 		return
 	}
-	if acquired == "OK" {
-		l.held.Store(true)
+	if acquired == "OK" && time.Now().Before(deadline) {
+		l.until.Store(&deadline)
 		l.log.Info("became leader", "id", l.id)
 	}
 }
 
 func (l *Leader) release() {
-	if !l.held.Load() {
+	if l.until.Swap(nil) == nil {
 		return
 	}
 	// Fresh context: ctx is already cancelled by the time we get here, and the
@@ -121,5 +131,4 @@ func (l *Leader) release() {
 			l.log.Error("leader release failed", "err", err)
 		}
 	}
-	l.held.Store(false)
 }
