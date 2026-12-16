@@ -33,3 +33,25 @@ class OutboxTest(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertTrue(first.kwargs["idempotency_key"])
         self.assertEqual(other.spool.get(receipt)["state"], "done")
+
+    def test_process_exit(self):
+        import subprocess
+        import sys
+
+        code = """
+import os, sys
+from cogs import Outbox
+box = Outbox(sys.argv[1], clock=lambda: 0)
+box.stage('resize', 123)
+assert box.spool.claim(lease=3)
+os._exit(42)
+"""
+        child = subprocess.run([sys.executable, "-c", code, str(self.path)])
+        self.assertEqual(child.returncode, 42)
+        client = Mock()
+        client.enqueue.return_value = {"id": "abc"}
+        self.assertIsNone(self.box.send_one(client))
+        self.now = 3
+        receipt = self.box.send_one(client)
+        self.assertEqual(self.box.spool.get(receipt)["attempt"], 2)
+        self.assertEqual(client.enqueue.call_args.kwargs["payload"], 123)
