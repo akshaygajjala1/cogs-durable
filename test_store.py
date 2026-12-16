@@ -22,3 +22,13 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(other.get(job)["payload"], {"key": "café"})
         with self.assertRaises(KeyError):
             other.get(job + 1)
+
+    def test_order(self):
+        later = self.q.put(1, delay=2)
+        first = self.q.put(2)
+        second = self.q.put(3)
+        self.assertEqual(self.q.claim()["id"], first)
+        self.assertEqual(self.q.claim()["id"], second)
+        self.assertIsNone(self.q.claim())
+        self.now += 2
+        self.assertEqual(self.q.claim()["id"], later)
