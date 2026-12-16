@@ -105,3 +105,10 @@ class Queue:
                 WHERE token=?
             """, ("dead" if dead else "ready", str(error)[:1024], now + delay, token))
             return True
+
+    def replay(self, job_id):
+        with self._write() as now:
+            return self.db.execute("""
+                UPDATE jobs SET state='ready', due=?, attempt=0, error=NULL
+                WHERE id=? AND state='dead'
+            """, (now, job_id)).rowcount == 1
