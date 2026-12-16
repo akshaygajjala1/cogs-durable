@@ -1,12 +1,23 @@
 # Cogs
 
-Cogs is a small self hosted background job service: one Go server and Redis. It exposes an HTTP API for enqueueing, claiming, retrying, scheduling, and acknowledging jobs. Workers can be written in any language; Go, Python, and Node client code is included.
+Cogs runs background jobs over HTTP with a Go server and Redis. A Python producer can stage work on disk while the API is offline. Workers in Go, Python or Node claim jobs, renew their leases and acknowledge completion.
 
-Cogs is designed for at least once delivery, with the lease and stale-worker limitations described below. A claim creates a time limited lease. Workers renew while processing and acknowledge on success. If a worker disappears, the reaper moves the expired lease back to the queue. Handlers must therefore be idempotent: a worker can finish its side effect and die before its acknowledgement reaches Cogs.
+## Try a failure in under a minute
 
-## Status
+```sh
+(cd sdk/python && python3 recovery_demo.py)
+```
 
-The implemented service includes the Go API, Redis Lua state transitions, retries with jittered backoff, dead lettering, cron schedules, leader election for background loops, Prometheus metrics, and SDK examples. The repository does not currently contain a production dashboard, AWS deployment, or published throughput result. `demo/index.html` is a self contained lease simulation for explaining the protocol; it is not a live dashboard.
+The [recovery demo](docs/OUTBOX.md) drops a simulated reply after acceptance, reopens SQLite and sends again. The server sees the same idempotency key twice. See [local results](docs/RESULTS.md) for what was actually tested.
+
+| Failure | Recovery | Remaining risk |
+| --- | --- | --- |
+| Producer loses an HTTP reply | Optional SQLite outbox retries with the original key | The Redis deduplication window can expire |
+| Worker dies mid-job | The reaper queues the job again after lease expiry | Side effects can repeat |
+| Loop leader stops renewing | Local leadership expires and another API replica can acquire the Redis lock | An already running pass can overlap a new leader |
+| Redis host crashes | Compose enables AOF on a named volume | Recent writes or the volume itself can be lost |
+
+All API replicas serve HTTP. Only the elected replica starts background passes. Redis remains a single point of failure. Set `REDIS_FSYNC=always` before launching Compose for synchronous writes at higher latency. Default local ports bind to loopback.
 
 ## Run it locally
 
