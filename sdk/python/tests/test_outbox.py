@@ -55,3 +55,32 @@ os._exit(42)
         receipt = self.box.send_one(client)
         self.assertEqual(self.box.spool.get(receipt)["attempt"], 2)
         self.assertEqual(client.enqueue.call_args.kwargs["payload"], 123)
+
+    def test_wire_format(self):
+        import io
+        import json
+        from unittest.mock import patch
+        from cogs import Client
+
+        job = self.box.stage("resize", {"width": 100})
+        client = Client("http://localhost:8080")
+        with patch("cogs.client.urlrequest.urlopen") as send:
+            send.return_value = io.BytesIO(b'{"id":"job-123","created":true}')
+            self.box.send_one(client)
+        req = send.call_args.args[0]
+        self.assertEqual(req.full_url, "http://localhost:8080/v1/jobs")
+        self.assertEqual(req.get_method(), "POST")
+        row = self.box.spool.get(job)
+        self.assertEqual(json.loads(req.data), row["payload"])
+        self.assertEqual(row["state"], "done")
+
+    def test_invalid_reply_is_replayable(self):
+        job = self.box.stage("mail", 42)
+        client = Mock()
+        client.enqueue.return_value = {}
+        for _ in range(5):
+            self.box.send_one(client)
+            self.now += 10
+        self.assertEqual(self.box.spool.dead(), [job])
+        self.assertTrue(self.box.spool.replay(job))
+        self.assertEqual(self.box.spool.dead(), [])
