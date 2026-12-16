@@ -1,17 +1,15 @@
 services:
   redis:
     image: redis:7-alpine
-    # AOF is not optional. Without it a Redis restart drops every pending job,
-    # and "jobs survive restarts" stops being true. appendfsync everysec bounds
-    # worst-case loss to one second of writes while costing far less than
-    # fsyncing every command.
+    # Set REDIS_FSYNC=always to sync each write at higher latency.
+    # The default can lose recent writes after a host crash.
     command: >
       redis-server
       --appendonly yes
-      --appendfsync everysec
+      --appendfsync ${REDIS_FSYNC:-everysec}
       --maxmemory-policy noeviction
       --save ""
-    ports: ["6379:6379"]
+    ports: ["127.0.0.1:6379:6379"]
     volumes: ["redis-data:/data"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -21,7 +19,7 @@ services:
 
   cogs:
     build: .
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     environment:
       REDIS_ADDR: redis:6379
       # Short leases trade heartbeat traffic for faster worker-crash recovery.
