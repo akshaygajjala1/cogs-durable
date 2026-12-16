@@ -32,3 +32,17 @@ class StoreTest(unittest.TestCase):
         self.assertIsNone(self.q.claim())
         self.now += 2
         self.assertEqual(self.q.claim()["id"], later)
+
+    def test_late_ack(self):
+        job = self.q.put("refresh")
+        old = self.q.claim(1)["token"]
+        self.now += 1
+        self.assertFalse(self.q.ack(old))
+        new = self.q.claim()
+        self.assertEqual(new["attempt"], 2)
+        self.assertFalse(self.q.ack(old))
+        self.assertTrue(self.q.ack(new["token"]))
+        self.assertFalse(self.q.ack(new["token"]))
+        self.assertEqual(self.q.get(job)["state"], "done")
+        self.now += 100
+        self.assertIsNone(self.q.claim())
