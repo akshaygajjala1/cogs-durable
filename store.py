@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import time
+import uuid
 from contextlib import contextmanager
 
 
@@ -50,3 +51,21 @@ class Queue:
         if row is None:
             raise KeyError(job_id)
         return dict(row, payload=json.loads(row["payload"]))
+
+    def claim(self, lease=30):
+        if lease <= 0:
+            raise ValueError("lease must be positive")
+        with self._write() as now:
+            row = self.db.execute("""
+                SELECT id FROM jobs
+                WHERE state IN ('ready', 'running') AND due <= ?
+                ORDER BY due, id LIMIT 1
+            """, (now,)).fetchone()
+            if row is None:
+                return None
+            token = uuid.uuid4().hex
+            self.db.execute("""
+                UPDATE jobs SET state='running', attempt=attempt+1, token=?, due=?
+                WHERE id=?
+            """, (token, now + lease, row["id"]))
+            return dict(self.get(row["id"]), token=token)
