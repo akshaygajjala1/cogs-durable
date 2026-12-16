@@ -76,3 +76,11 @@ class Queue:
                 UPDATE jobs SET state='done', token=NULL, error=NULL, due=?
                 WHERE token=? AND due>?
             """, (now, token, now)).rowcount == 1
+
+    def renew(self, token, lease=30):
+        if lease <= 0:
+            raise ValueError("lease must be positive")
+        with self._write() as now:
+            return self.db.execute("""
+                UPDATE jobs SET due=max(due, ?) WHERE token=? AND due>?
+            """, (now + lease, token, now)).rowcount == 1

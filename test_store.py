@@ -46,3 +46,15 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self.q.get(job)["state"], "done")
         self.now += 100
         self.assertIsNone(self.q.claim())
+
+    def test_renew(self):
+        self.q.put(0)
+        token = self.q.claim(5)["token"]
+        self.now += 4
+        self.assertTrue(self.q.renew(token, 10))
+        self.assertTrue(self.q.renew(token, 1))
+        self.now += 9
+        self.assertIsNone(self.q.claim())
+        self.now += 1
+        self.assertFalse(self.q.renew(token))
+        self.assertIsNotNone(self.q.claim())
