@@ -33,3 +33,8 @@ jobs:
         with:
           node-version: '22'
       - run: node --test demo/simulation.test.cjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests
+        working-directory: sdk/python
