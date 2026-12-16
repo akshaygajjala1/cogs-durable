@@ -84,3 +84,27 @@ class StoreTest(unittest.TestCase):
             claim = self.q.claim()
             self.assertEqual(claim["attempt"], 1)
             self.q.ack(claim["token"])
+
+    def test_concurrent_dispatchers(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        expected = {self.q.put(i) for i in range(100)}
+        barrier = Barrier(4)
+
+        def dispatch(_):
+            q = Queue(self.path, lambda: self.now)
+            try:
+                barrier.wait(timeout=5)
+                seen = []
+                while (job := q.claim()) is not None:
+                    seen.append(job["id"])
+                    self.assertTrue(q.ack(job["token"]))
+                return seen
+            finally:
+                q.close()
+
+        with ThreadPoolExecutor(4) as pool:
+            seen = sum(pool.map(dispatch, range(4)), [])
+        self.assertEqual(len(seen), len(expected))
+        self.assertEqual(set(seen), expected)
