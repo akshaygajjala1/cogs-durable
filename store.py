@@ -34,3 +34,19 @@ class Queue:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             yield self.clock()
+
+    def put(self, payload, delay=0):
+        data = json.dumps(payload, allow_nan=False)
+        with self._write() as now:
+            return self.db.execute(
+                "INSERT INTO jobs(payload, due) VALUES (?, ?)", (data, now + delay)
+            ).lastrowid
+
+    def get(self, job_id):
+        row = self.db.execute(
+            "SELECT id, payload, state, due, attempt, error FROM jobs WHERE id=?",
+            (job_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(job_id)
+        return dict(row, payload=json.loads(row["payload"]))
