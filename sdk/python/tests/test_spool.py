@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from store import Queue
+from cogs.spool import Queue
 
 
 class StoreTest(unittest.TestCase):
