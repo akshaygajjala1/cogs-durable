@@ -487,3 +487,45 @@ func TestConcurrentFailNeverExceedsMaxRetriesJobs(t *testing.T) {
 		t.Fatalf("expected dead-letter after exhausting retries, got %s", state)
 	}
 }
+
+func TestFollowerTakesOver(t *testing.T) {
+	store, cfg := newTestStore(t)
+	cfg.LeaderLockTTL = 1500 * time.Millisecond
+	first := cogs.NewLeader(store, cfg, slog.Default())
+	second := cogs.NewLeader(store, cfg, slog.Default())
+	start := func(l *cogs.Leader) context.CancelFunc {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			l.Run(ctx)
+		}()
+		t.Cleanup(func() {
+			cancel()
+			<-done
+		})
+		return cancel
+	}
+	await := func(l *cogs.Leader) {
+		t.Helper()
+		deadline := time.Now().Add(4 * time.Second)
+		for !l.IsLeader() {
+			if time.Now().After(deadline) {
+				t.Fatal("timed out waiting for leadership")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	stop := start(first)
+	await(first)
+	start(second)
+	time.Sleep(600 * time.Millisecond)
+	if second.IsLeader() || !first.IsLeader() {
+		t.Fatal("unexpected leader before handover")
+	}
+	stop()
+	await(second)
+	if first.IsLeader() {
+		t.Fatal("old leader still active")
+	}
+}
