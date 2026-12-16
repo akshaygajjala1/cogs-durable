@@ -7,6 +7,8 @@ from contextlib import contextmanager
 
 
 class Queue:
+    MAX_ATTEMPTS = 5
+
     def __init__(self, path, clock=time.time):
         self.clock = clock
         self.db = sqlite3.connect(path, timeout=10, isolation_level=None)
@@ -56,6 +58,10 @@ class Queue:
         if lease <= 0:
             raise ValueError("lease must be positive")
         with self._write() as now:
+            self.db.execute("""
+                UPDATE jobs SET state='dead', token=NULL, error='lease expired'
+                WHERE state='running' AND due<=? AND attempt>=?
+            """, (now, self.MAX_ATTEMPTS))
             row = self.db.execute("""
                 SELECT id FROM jobs
                 WHERE state IN ('ready', 'running') AND due <= ?
@@ -92,9 +98,10 @@ class Queue:
             ).fetchone()
             if row is None:
                 return False
-            delay = min(300, 2 ** min(row["attempt"] - 1, 9))
+            dead = row["attempt"] >= self.MAX_ATTEMPTS
+            delay = 0 if dead else 2 ** (row["attempt"] - 1)
             self.db.execute("""
-                UPDATE jobs SET state='ready', token=NULL, error=?, due=?
+                UPDATE jobs SET state=?, token=NULL, error=?, due=?
                 WHERE token=?
-            """, (str(error)[:1024], now + delay, token))
+            """, ("dead" if dead else "ready", str(error)[:1024], now + delay, token))
             return True
