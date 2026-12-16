@@ -58,3 +58,13 @@ class StoreTest(unittest.TestCase):
         self.now += 1
         self.assertFalse(self.q.renew(token))
         self.assertIsNotNone(self.q.claim())
+
+    def test_backoff(self):
+        job = self.q.put(None)
+        for delay in (1, 2, 4):
+            token = self.q.claim()["token"]
+            self.assertTrue(self.q.fail(token, "offline"))
+            self.assertFalse(self.q.fail(token, "duplicate"))
+            self.assertEqual(self.q.get(job)["due"], self.now + delay)
+            self.assertIsNone(self.q.claim())
+            self.now += delay

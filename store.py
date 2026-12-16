@@ -84,3 +84,17 @@ class Queue:
             return self.db.execute("""
                 UPDATE jobs SET due=max(due, ?) WHERE token=? AND due>?
             """, (now + lease, token, now)).rowcount == 1
+
+    def fail(self, token, error):
+        with self._write() as now:
+            row = self.db.execute(
+                "SELECT attempt FROM jobs WHERE token=? AND due>?", (token, now)
+            ).fetchone()
+            if row is None:
+                return False
+            delay = min(300, 2 ** min(row["attempt"] - 1, 9))
+            self.db.execute("""
+                UPDATE jobs SET state='ready', token=NULL, error=?, due=?
+                WHERE token=?
+            """, (str(error)[:1024], now + delay, token))
+            return True
